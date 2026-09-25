@@ -825,6 +825,8 @@ impl State {
                     .events
                     .push(egui::Event::Ime(egui::ImeEvent::Commit(text.clone())));
             }
+            // The crmne/winit fork reports this too; it is not forwarded yet.
+            winit::event::Ime::DeleteSurrounding { .. } => {}
         }
     }
 

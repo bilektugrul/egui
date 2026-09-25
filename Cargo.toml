@@ -317,3 +317,10 @@ let_underscore_must_use = "allow"
 let_underscore_untyped = "allow"
 self_named_module_files = "allow" # Disabled waiting on https://github.com/rust-lang/rust-clippy/issues/9602
 significant_drop_tightening = "allow" # Too many false positives
+
+[patch.crates-io]
+# winit 0.30.13 plus Wayland `Occluded` events for the xdg-shell suspended state and
+# `WindowExtWayland::notify_presentation_paused` (rust-windowing/winit#4709, #4710).
+# Also carries the macOS quit-as-close, accent picker, Wayland file drop, Wayland runtime globals,
+# macOS scale-change redraw and Windows minimum size patches: crmne/winit apps-0.30.
+winit = { git = "https://github.com/crmne/winit", rev = "e85070917e34c420b6273785820a9e29ca10dae1" }
