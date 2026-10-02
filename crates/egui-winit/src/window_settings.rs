@@ -24,8 +24,13 @@ pub struct WindowGeometry {
     /// monitor winit creates it on may not be the one it was saved on.
     scale_factor: f32,
 
-    /// Inner size of window in points.
+    /// Inner size of window in egui points at [`Self::zoom_factor`].
     inner_size_points: egui::Vec2,
+
+    /// The egui zoom factor [`Self::inner_size_points`] was measured at.
+    ///
+    /// `None` in settings saved before this was recorded.
+    zoom_factor: Option<f32>,
 }
 
 impl WindowGeometry {
@@ -40,6 +45,20 @@ impl WindowGeometry {
             scale_factor,
             inner_size_points: egui::vec2(inner_size.width as f32, inner_size.height as f32)
                 / (egui_zoom_factor * scale_factor),
+            zoom_factor: Some(egui_zoom_factor),
+        }
+    }
+
+    /// Express the saved size in points at `egui_zoom_factor`.
+    ///
+    /// Settings saved before the zoom factor was recorded are left as they are.
+    fn convert_to_zoom_factor(&mut self, egui_zoom_factor: f32) {
+        if let Some(saved_zoom_factor) = self.zoom_factor
+            && 0.0 < saved_zoom_factor
+            && 0.0 < egui_zoom_factor
+        {
+            self.inner_size_points *= saved_zoom_factor / egui_zoom_factor;
+            self.zoom_factor = Some(egui_zoom_factor);
         }
     }
 }
@@ -82,6 +101,17 @@ impl WindowSettings {
     /// Position and size when neither maximized nor fullscreen.
     pub fn normal_geometry(&self) -> WindowGeometry {
         self.normal_geometry
+    }
+
+    /// Express the saved size in points at `egui_zoom_factor`.
+    ///
+    /// Call this before restoring a window into a context whose zoom factor may differ from the
+    /// one the settings were saved at, e.g. when the app sets its zoom factor only after the
+    /// window exists. Otherwise a window saved at a zoom factor of 1.25 comes back 20% smaller.
+    /// Settings saved before the zoom factor was recorded are left as they are.
+    pub fn convert_to_zoom_factor(&mut self, egui_zoom_factor: f32) {
+        self.normal_geometry
+            .convert_to_zoom_factor(egui_zoom_factor);
     }
 
     pub fn initialize_viewport_builder(
@@ -312,4 +342,52 @@ fn clamp_pos_to_monitors(
     // subtract the size of the window to get the bottom right most value window.position
     // can have.
     *position_px = position_px.clamp(monitor_rect.min, monitor_rect.min + window_size);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{WindowGeometry, WindowSettings};
+
+    fn settings(inner_size_points: egui::Vec2, zoom_factor: Option<f32>) -> WindowSettings {
+        WindowSettings {
+            normal_geometry: WindowGeometry {
+                outer_position_pixels: None,
+                scale_factor: 1.5,
+                inner_size_points,
+                zoom_factor,
+            },
+            fullscreen: false,
+            maximized: false,
+        }
+    }
+
+    #[test]
+    fn size_survives_a_zoom_factor_set_after_the_window_exists() {
+        let size_px = egui::vec2(1500.0, 1200.0);
+        let scale_factor = 1.5;
+        for zoom_factor in [1.0, 1.25, 2.0] {
+            // What `WindowGeometry::from_window` saves:
+            let saved_points = size_px / (zoom_factor * scale_factor);
+            let mut settings = settings(saved_points, Some(zoom_factor));
+
+            // The next window is built by a fresh context, whose zoom factor is still 1:
+            settings.convert_to_zoom_factor(1.0);
+            let size = settings.inner_size_points() * scale_factor;
+            assert!(
+                (size - size_px).length() < 0.01,
+                "saved at zoom {zoom_factor}, restored as {size:?} pixels"
+            );
+
+            // A context that restored its zoom factor gets the size it saved:
+            settings.convert_to_zoom_factor(zoom_factor);
+            assert!((settings.inner_size_points() - saved_points).length() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn settings_without_zoom_factor_keep_their_size() {
+        let mut settings = settings(egui::vec2(800.0, 600.0), None);
+        settings.convert_to_zoom_factor(2.0);
+        assert_eq!(settings.inner_size_points(), egui::vec2(800.0, 600.0));
+    }
 }
